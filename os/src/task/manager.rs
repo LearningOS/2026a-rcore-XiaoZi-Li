@@ -9,7 +9,9 @@ pub struct TaskManager {
     ready_queue: VecDeque<Arc<TaskControlBlock>>,
 }
 
-/// A simple FIFO scheduler.
+const BIG_STRIDE: usize = 1 << 32;
+
+/// A stride scheduler.
 impl TaskManager {
     ///Creat an empty TaskManager
     pub fn new() -> Self {
@@ -21,9 +23,26 @@ impl TaskManager {
     pub fn add(&mut self, task: Arc<TaskControlBlock>) {
         self.ready_queue.push_back(task);
     }
-    /// Take a process out of the ready queue
+    /// Take the task with the smallest stride out of the ready queue
     pub fn fetch(&mut self) -> Option<Arc<TaskControlBlock>> {
-        self.ready_queue.pop_front()
+        if self.ready_queue.is_empty() {
+            return None;
+        }
+        let mut min_index = 0;
+        let mut min_stride = usize::MAX;
+        for (i, task) in self.ready_queue.iter().enumerate() {
+            let stride = task.inner_exclusive_access().stride;
+            if stride < min_stride {
+                min_stride = stride;
+                min_index = i;
+            }
+        }
+        let task = self.ready_queue.remove(min_index).unwrap();
+        let mut inner = task.inner_exclusive_access();
+        let pass = core::cmp::max(BIG_STRIDE / inner.priority, 1);
+        inner.stride = inner.stride.wrapping_add(pass);
+        drop(inner);
+        Some(task)
     }
 }
 

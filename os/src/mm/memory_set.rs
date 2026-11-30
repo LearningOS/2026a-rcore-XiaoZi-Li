@@ -318,6 +318,125 @@ impl MemorySet {
             false
         }
     }
+
+    /// Map `len` bytes of anonymous memory at `start` with permission `prot`.
+    ///
+    /// Bit 0/1/2 of `prot` means readable/writable/executable.
+    pub fn mmap(&mut self, start: usize, len: usize, prot: usize) -> isize {
+        if start % PAGE_SIZE != 0 || prot & !0x7 != 0 || prot & 0x7 == 0 {
+            return -1;
+        }
+        if len == 0 {
+            return 0;
+        }
+        let start_vpn = VirtAddr::from(start).floor();
+        let page_count = (len + PAGE_SIZE - 1) / PAGE_SIZE;
+        let end_vpn = VirtPageNum(start_vpn.0 + page_count);
+        for area in &self.areas {
+            if start_vpn < area.vpn_range.get_end() && area.vpn_range.get_start() < end_vpn {
+                return -1;
+            }
+        }
+        let mut map_perm = MapPermission::U;
+        if prot & 0x1 != 0 {
+            map_perm |= MapPermission::R;
+        }
+        if prot & 0x2 != 0 {
+            map_perm |= MapPermission::W;
+        }
+        if prot & 0x4 != 0 {
+            map_perm |= MapPermission::X;
+        }
+        let pte_flags = PTEFlags::from_bits(map_perm.bits).unwrap();
+        let mut frames = Vec::new();
+        for _ in 0..page_count {
+            match frame_alloc() {
+                Some(frame) => frames.push(frame),
+                None => return -1,
+            }
+        }
+        let mut area = MapArea::new(
+            VirtAddr::from(start),
+            VirtAddr::from(start + page_count * PAGE_SIZE),
+            MapType::Framed,
+            map_perm,
+        );
+        for (offset, frame) in frames.into_iter().enumerate() {
+            let vpn = VirtPageNum(start_vpn.0 + offset);
+            let ppn = frame.ppn;
+            area.data_frames.insert(vpn, frame);
+            self.page_table.map(vpn, ppn, pte_flags);
+        }
+        self.areas.push(area);
+        0
+    }
+
+    /// Unmap `len` bytes of anonymous memory at `start`.
+    pub fn munmap(&mut self, start: usize, len: usize) -> isize {
+        if start % PAGE_SIZE != 0 {
+            return -1;
+        }
+        if len == 0 {
+            return 0;
+        }
+        let start_vpn = VirtAddr::from(start).floor();
+        let page_count = (len + PAGE_SIZE - 1) / PAGE_SIZE;
+        let end_vpn = VirtPageNum(start_vpn.0 + page_count);
+        for vpn in VPNRange::new(start_vpn, end_vpn) {
+            match self.page_table.translate(vpn) {
+                Some(pte) if pte.is_valid() => {}
+                _ => return -1,
+            }
+        }
+        for vpn in VPNRange::new(start_vpn, end_vpn) {
+            self.page_table.unmap(vpn);
+        }
+        let mut kept = Vec::new();
+        for mut area in self.areas.drain(..) {
+            let area_start = area.vpn_range.get_start();
+            let area_end = area.vpn_range.get_end();
+            if area_end <= start_vpn || area_start >= end_vpn {
+                kept.push(area);
+                continue;
+            }
+            area.data_frames
+                .retain(|vpn, _| *vpn < start_vpn || *vpn >= end_vpn);
+            if start_vpn <= area_start && end_vpn >= area_end {
+                continue;
+            }
+            if start_vpn <= area_start {
+                area.vpn_range = VPNRange::new(end_vpn, area_end);
+                kept.push(area);
+            } else if end_vpn >= area_end {
+                area.vpn_range = VPNRange::new(area_start, start_vpn);
+                kept.push(area);
+            } else {
+                let mut left = MapArea {
+                    vpn_range: VPNRange::new(area_start, start_vpn),
+                    data_frames: BTreeMap::new(),
+                    map_type: area.map_type,
+                    map_perm: area.map_perm,
+                };
+                let mut right = MapArea {
+                    vpn_range: VPNRange::new(end_vpn, area_end),
+                    data_frames: BTreeMap::new(),
+                    map_type: area.map_type,
+                    map_perm: area.map_perm,
+                };
+                for (vpn, frame) in area.data_frames {
+                    if vpn < start_vpn {
+                        left.data_frames.insert(vpn, frame);
+                    } else {
+                        right.data_frames.insert(vpn, frame);
+                    }
+                }
+                kept.push(left);
+                kept.push(right);
+            }
+        }
+        self.areas = kept;
+        0
+    }
 }
 /// map area structure, controls a contiguous piece of virtual memory
 pub struct MapArea {
