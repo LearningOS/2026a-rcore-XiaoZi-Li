@@ -9,6 +9,8 @@ pub struct TaskControlBlock {
     pub task_status: TaskStatus,
     /// The task context
     pub task_cx: TaskContext,
+    ///每个系统调用的调用次数，下标是系统调用编号
+    pub syscall_count: [usize; 500],
 }
 
 /// The status of a task

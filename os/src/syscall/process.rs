@@ -38,8 +38,21 @@ pub fn sys_get_time(ts: *mut TimeVal, _tz: usize) -> isize {
     0
 }
 
-// TODO: implement the syscall
-pub fn sys_trace(_trace_request: usize, _id: usize, _data: usize) -> isize {
-    trace!("kernel: sys_trace");
-    -1
+/// 追踪当前任务的系统调用。
+///
+/// - `trace_request == 0`：读取 `id` 地址处的一个字节并返回
+/// - `trace_request == 1`：把 `data` 的低字节写入 `id` 地址，返回 0
+/// - `trace_request == 2`：返回当前任务调用 `id` 号系统调用的次数
+///
+/// 读写用户指针不做合法性检查，调用方需保证地址可访问。
+pub fn sys_trace(trace_request: usize, id: usize, data: usize) -> isize {
+    match trace_request {
+        0 => unsafe { *(id as *const u8) as isize },
+        1 => {
+            unsafe { *(id as *mut u8) = data as u8; }
+            0
+        }
+        2 => crate::task::TASK_MANAGER.get_syscall_count(id) as isize,
+        _ => -1,
+    }
 }
