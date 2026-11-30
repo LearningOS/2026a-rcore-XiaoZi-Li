@@ -5,6 +5,7 @@ use super::{kstack_alloc, KernelStack, ProcessControlBlock, TaskContext};
 use crate::trap::TrapContext;
 use crate::{mm::PhysPageNum, sync::UPSafeCell};
 use alloc::sync::{Arc, Weak};
+use alloc::vec::Vec;
 use core::cell::RefMut;
 
 /// Task control block structure
@@ -41,6 +42,18 @@ pub struct TaskControlBlockInner {
     pub task_status: TaskStatus,
     /// It is set when active exit or execution error occurs
     pub exit_code: Option<i32>,
+
+    /// Mutex ids currently held by this task
+    pub held_mutexes: Vec<usize>,
+
+    /// Semaphore ids currently held by this task, one entry per acquired unit
+    pub held_semaphores: Vec<usize>,
+
+    /// The mutex id this task is currently requesting
+    pub pending_mutex: Option<usize>,
+
+    /// The semaphore id this task is currently requesting
+    pub pending_semaphore: Option<usize>,
 }
 
 impl TaskControlBlockInner {
@@ -75,6 +88,10 @@ impl TaskControlBlock {
                     task_cx: TaskContext::goto_trap_return(kstack_top),
                     task_status: TaskStatus::Ready,
                     exit_code: None,
+                    held_mutexes: Vec::new(),
+                    held_semaphores: Vec::new(),
+                    pending_mutex: None,
+                    pending_semaphore: None,
                 })
             },
         }
