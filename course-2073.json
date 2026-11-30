@@ -14,12 +14,17 @@
       "points": "16/16",
       "score": 100,
       "commit": "b99e9d9f65bd5b150187854c8e23af929300e473"
+    },
+    "ch5": {
+      "points": "15/15",
+      "score": 100,
+      "commit": "ac27bad029ab86a72d8ac2c0317346a6bcc37b5d"
     }
   },
-  "score": 200,
+  "score": 300,
   "upload": {
-    "status": "accepted",
-    "runId": "46394899852",
+    "status": "pending",
+    "runId": "46396394559",
     "runAttempt": "1"
   }
 }
